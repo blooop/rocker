@@ -218,6 +218,63 @@ class RockerCoreTest(unittest.TestCase):
         self.assertEqual(active_extensions[0].get_name(), 'foo')
         self.assertEqual(active_extensions[1].get_name(), 'bar')
 
+    def test_complex_shared_dependencies(self):
+        """Test multiple extensions with shared dependencies to prevent regression of topological sort bug."""
+        class Root(RockerExtension):
+            @classmethod
+            def get_name(cls):
+                return 'root'
+
+        class Mid1(RockerExtension):
+            @classmethod
+            def get_name(cls):
+                return 'mid1'
+
+            def invoke_after(self, cli_args):
+                return {'root'}
+
+        class Mid2(RockerExtension):
+            @classmethod
+            def get_name(cls):
+                return 'mid2'
+
+            def invoke_after(self, cli_args):
+                return {'root'}
+
+        class Leaf(RockerExtension):
+            @classmethod
+            def get_name(cls):
+                return 'leaf'
+
+            def invoke_after(self, cli_args):
+                return {'mid1', 'mid2'}
+
+        extension_manager = RockerExtensionManager()
+        extension_manager.available_plugins = {
+            'root': Root,
+            'mid1': Mid1,
+            'mid2': Mid2,
+            'leaf': Leaf
+        }
+
+        args = {'root': True, 'mid1': True, 'mid2': True, 'leaf': True, 'extension_blacklist': []}
+        active_extensions = extension_manager.get_active_extensions(args)
+        extension_order = [ext.get_name() for ext in active_extensions]
+
+        # Verify constraints
+        root_idx = extension_order.index('root')
+        mid1_idx = extension_order.index('mid1')
+        mid2_idx = extension_order.index('mid2')
+        leaf_idx = extension_order.index('leaf')
+
+        # root should come before mid1 and mid2
+        self.assertLess(root_idx, mid1_idx, "root should come before mid1")
+        self.assertLess(root_idx, mid2_idx, "root should come before mid2")
+
+        # mid1 and mid2 should come before leaf
+        self.assertLess(mid1_idx, leaf_idx, "mid1 should come before leaf")
+        self.assertLess(mid2_idx, leaf_idx, "mid2 should come before leaf")
+
     def test_docker_cmd_interactive(self):
         dig = DockerImageGenerator([], {}, 'ubuntu:bionic')
 
