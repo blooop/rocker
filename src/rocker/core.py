@@ -177,7 +177,7 @@ class RockerExtensionManager:
                     if not next_emitted:
                         raise ExtensionError("Cyclic dependancy detected: %r" % (next_pending,))
                     pending = next_pending
-                    emitted = next_emitted
+                    emitted.extend(next_emitted)  # accumulate all emitted extensions
 
             extension_graph = {name: cls.invoke_after(cli_args) for name, cls in sorted(extensions.items())}
             active_extension_list = [extensions[name] for name in topological_sort(extension_graph)]
