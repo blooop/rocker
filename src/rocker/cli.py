@@ -36,11 +36,15 @@ def main():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('image')
     parser.add_argument('command', nargs='*', default='')
-    parser.add_argument('--noexecute', action='store_true', help='Deprecated') # TODO(tfoote) add when 3.13 is minimum supported, deprecated=True 
+    parser.add_argument('--noexecute', action='store_true', help='Deprecated') # TODO(tfoote) add when 3.13 is minimum supported, deprecated=True
     parser.add_argument('--nocache', action='store_true')
     parser.add_argument('--nocleanup', action='store_true', help='do not remove the docker container when stopped')
     parser.add_argument('--persist-image', action='store_true', help='do not remove the docker image when stopped', default=False) #TODO(tfoote) Add a name to it if persisting
     parser.add_argument('--pull', action='store_true')
+    parser.add_argument('--cache-from', action='append', dest='cache_from',
+        help='External cache sources (images) for BuildKit. Can be specified multiple times. Requires BuildKit.')
+    parser.add_argument('--cache-to', action='append', dest='cache_to',
+        help='Cache export destinations for BuildKit. Can be specified multiple times. Requires BuildKit.')
     parser.add_argument('--version', action='version',
         version='%(prog)s ' + get_rocker_version())
 

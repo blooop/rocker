@@ -255,6 +255,122 @@ def docker_build(docker_client = None, output_callback = None, **kwargs):
         print("no more output and success not detected")
         return None
 
+def buildkit_build(output_callback=None, **kwargs):
+    """
+    Build a Docker image using BuildKit via subprocess.
+    This function is used when BuildKit-specific features like
+    --cache-from and --cache-to are requested.
+
+    Args:
+        output_callback: Optional callback function for build output
+        **kwargs: Build arguments including:
+            - path: Build context directory
+            - tag: Image tag
+            - nocache: Disable cache
+            - pull: Always pull base image
+            - buildargs: Dict of build arguments
+            - cache_from: List of cache sources
+            - cache_to: List of cache destinations
+
+    Returns:
+        Image ID string on success, None on failure
+    """
+    image_id = None
+
+    # Build the docker command
+    cmd = ['docker', 'build']
+
+    # Add build context path
+    build_path = kwargs.get('path', '.')
+
+    # Add tag if specified
+    if kwargs.get('tag'):
+        cmd.extend(['-t', kwargs['tag']])
+
+    # Add nocache flag
+    if kwargs.get('nocache'):
+        cmd.append('--no-cache')
+
+    # Add pull flag
+    if kwargs.get('pull'):
+        cmd.append('--pull')
+
+    # Add build arguments
+    buildargs = kwargs.get('buildargs', {})
+    for key, value in buildargs.items():
+        cmd.extend(['--build-arg', f'{key}={value}'])
+
+    # Add cache-from arguments
+    cache_from = kwargs.get('cache_from', [])
+    if cache_from:
+        for cache_source in cache_from:
+            cmd.extend(['--cache-from', cache_source])
+
+    # Add cache-to arguments
+    cache_to = kwargs.get('cache_to', [])
+    if cache_to:
+        for cache_dest in cache_to:
+            cmd.extend(['--cache-to', cache_dest])
+
+    # Add build context path at the end
+    cmd.append(build_path)
+
+    # Set up environment with DOCKER_BUILDKIT enabled
+    env = os.environ.copy()
+    env['DOCKER_BUILDKIT'] = '1'
+
+    try:
+        # Run the docker build command
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=env,
+            universal_newlines=True,
+            bufsize=1
+        )
+
+        # Stream output
+        for line in process.stdout:
+            line = line.rstrip()
+            if output_callback is not None:
+                output_callback(line)
+            else:
+                print(line)
+
+            # Try to extract image ID from output
+            # BuildKit outputs: "writing image sha256:<full-hash>"
+            match = re.search(r'writing image sha256:([a-f0-9]{64})', line)
+            if match:
+                # Get the first 12 characters to match docker convention
+                image_id = match.group(1)[:12]
+
+            # Also check for traditional output format
+            if not image_id:
+                match = re.match(r'Successfully built ([a-z0-9]{12})', line)
+                if match:
+                    image_id = match.group(1)
+
+        # Wait for process to complete
+        return_code = process.wait()
+
+        if return_code != 0:
+            print(f"Docker build failed with return code {return_code}")
+            return None
+
+        if image_id:
+            return image_id
+        else:
+            print("Build completed but image ID could not be determined")
+            return None
+
+    except subprocess.CalledProcessError as e:
+        print(f"Docker build failed: {e}")
+        return None
+    except Exception as e:
+        print(f"Unexpected error during docker build: {e}")
+        return None
+
 def docker_remove_image(
         image_id,
         docker_client = None,
@@ -351,12 +467,32 @@ class DockerImageGenerator(object):
                 build_args.update(extension_build_args)
             if build_args:
                 arguments['buildargs'] = build_args
+
+            # Add BuildKit cache arguments if present
+            cache_from = kwargs.get('cache_from', None)
+            cache_to = kwargs.get('cache_to', None)
+            use_buildkit = cache_from or cache_to
+
+            if cache_from:
+                arguments['cache_from'] = cache_from
+            if cache_to:
+                arguments['cache_to'] = cache_to
+
             print("Building docker file with arguments: ", arguments)
             try:
-                self.image_id = docker_build(
-                    **arguments,
-                    output_callback=lambda output: print("building > %s" % output)
-                )
+                # Use BuildKit build if cache arguments are present
+                if use_buildkit:
+                    print("Using BuildKit for build (cache-from/cache-to specified)")
+                    self.image_id = buildkit_build(
+                        **arguments,
+                        output_callback=lambda output: print("building > %s" % output)
+                    )
+                else:
+                    self.image_id = docker_build(
+                        **arguments,
+                        output_callback=lambda output: print("building > %s" % output)
+                    )
+
                 if self.image_id:
                     self.built = True
                     return 0

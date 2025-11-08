@@ -197,6 +197,38 @@ On Bionic
 
     rocker --nvidia --x11 osrf/ros:melodic-desktop-full gazebo
 
+## BuildKit Cache Support
+
+Rocker supports Docker BuildKit's advanced caching features via `--cache-from` and `--cache-to` options. These options enable you to use external cache sources and export build cache to improve build performance, especially in CI/CD pipelines.
+
+### Using cache-from (import cache)
+
+Use an existing image as a cache source:
+
+    rocker --cache-from myregistry/myimage:cache ubuntu:22.04
+
+Use multiple cache sources:
+
+    rocker --cache-from myregistry/myimage:cache --cache-from myregistry/myimage:latest ubuntu:22.04
+
+### Using cache-to (export cache)
+
+Export cache to a registry:
+
+    rocker --cache-to type=registry,ref=myregistry/myimage:cache ubuntu:22.04
+
+Export cache to local directory:
+
+    rocker --cache-to type=local,dest=/tmp/cache ubuntu:22.04
+
+### Combining cache-from and cache-to
+
+Use existing cache and export updated cache:
+
+    rocker --cache-from myregistry/myimage:cache --cache-to type=registry,ref=myregistry/myimage:cache ubuntu:22.04
+
+Note: When using `--cache-from` or `--cache-to`, BuildKit will be automatically enabled by setting `DOCKER_BUILDKIT=1`.
+
 ## Volume mount
 
 ### For arguments with one element not colon separated
